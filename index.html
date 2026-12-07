@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cầu lông T2-4-6</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#f1f5f9;margin:0;padding:12px;max-width:640px;margin:auto;color:#0f172a}
+h1{font-size:20px} .card{background:#fff;border-radius:12px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
+.card.today{border:2px solid #16a34a} .row{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #eee;flex-wrap:wrap}
+.name{flex:1;min-width:90px;font-weight:600} button{border:0;border-radius:8px;padding:7px 10px;font-size:14px;background:#e2e8f0;cursor:pointer}
+.yes.on{background:#16a34a;color:#fff}.no.on{background:#dc2626;color:#fff}.paid.on{background:#2563eb;color:#fff}
+input,select{padding:7px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}
+.muted{color:#64748b;font-size:13px} .debt{color:#dc2626;font-weight:700}
+</style></head><body>
+<h1>🏸 Điểm danh & thu tiền cầu lông (T2-4-6)</h1>
+<div class="card">Bạn là: <select id="me"></select>
+<div class="muted">Chọn tên mình, rồi bấm Tham gia / Vắng. Cập nhật realtime.</div></div>
+<div id="debts"></div><div id="list"></div>
+<div class="card"><b>Thành viên</b><div class="row"><input id="nn" placeholder="Tên mới"><button onclick="addM()">Thêm</button>
+<button onclick="rmM()">Xoá (admin)</button></div></div>
+<script>
+let S=null;const $=id=>document.getElementById(id);
+const post=(u,b)=>fetch('/api/'+u,{method:'POST',body:JSON.stringify(b)}).then(r=>{if(!r.ok)alert('Sai PIN hoặc không có quyền')});
+const pin=()=>sessionStorage.pin||(sessionStorage.pin=prompt('PIN admin:'));
+const fmt=n=>Math.round(n).toLocaleString('vi-VN')+'đ';
+const dow=d=>['CN','T2','T3','T4','T5','T6','T7'][new Date(d+'T12:00').getDay()];
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+async function load(){S=await (await fetch('/api/state')).json();render()}
+function share(s){const n=Object.values(s.att).filter(v=>v==='yes').length;return n&&s.cost?Math.ceil(s.cost/n/1000)*1000:0}
+function render(){
+  const me=$('me'),cur=me.value||localStorage.me;
+  me.innerHTML='<option value="">-- chọn --</option>'+S.members.map(m=>`<option value="${m.id}">${m.name}</option>`).join('');
+  me.value=cur||'';me.onchange=()=>{localStorage.me=me.value;render()};
+  const debt={};
+  S.dates.forEach(d=>{const s=S.sessions[d],p=share(s);if(p)for(const id in s.att)if(s.att[id]==='yes'&&!s.paid[id])debt[id]=(debt[id]||0)+p});
+  const dl=S.members.filter(m=>debt[m.id]);
+  $('debts').innerHTML=dl.length?`<div class="card"><b>Còn nợ</b>${dl.map(m=>`<div class="row"><span class="name">${m.name}</span><span class="debt">${fmt(debt[m.id])}</span></div>`).join('')}</div>`:'';
+  const t=today();
+  $('list').innerHTML=[...S.dates].reverse().map(d=>{
+    const s=S.sessions[d],p=share(s),n=Object.values(s.att).filter(v=>v==='yes').length;
+    return `<div class="card ${d===t?'today':''}"><b>${dow(d)} ${d.split('-').reverse().join('/')}</b> ${d===t?'(hôm nay)':''}
+    <div class="muted">${n} người tham gia · Tiền sân+cầu: ${fmt(s.cost)} ${p?'· <b>'+fmt(p)+'/người</b>':''}
+    <button onclick="setCost('${d}')">Nhập tiền (admin)</button></div>`+
+    S.members.map(m=>{const a=s.att[m.id],mine=m.id===me.value;
+      return `<div class="row"><span class="name">${m.name}</span>
+      <button class="yes ${a==='yes'?'on':''}" ${mine?'':'style="opacity:.4"'} onclick="att('${d}','${m.id}','${a==='yes'?'':'yes'}')">Tham gia</button>
+      <button class="no ${a==='no'?'on':''}" ${mine?'':'style="opacity:.4"'} onclick="att('${d}','${m.id}','${a==='no'?'':'no'}')">Vắng</button>
+      ${a==='yes'&&p?`<button class="paid ${s.paid[m.id]?'on':''}" onclick="paid('${d}','${m.id}',${!s.paid[m.id]})">${s.paid[m.id]?'Đã nạp ✔':'Đã nạp?'}</button>`:''}</div>`}).join('')+`</div>`}).join('');
+}
+const att=(date,id,status)=>{if(!$('me').value)return alert('Hãy chọn tên của bạn ở ô "Bạn là" trên cùng trước!');if($('me').value!==id)return alert('Bạn chỉ điểm danh được cho chính mình');post('attend',{date,id,status})};
+const paid=(date,id,p)=>post('paid',{date,id,paid:p});
+function setCost(date){const v=prompt('Tổng tiền sân + cầu buổi này (VNĐ):');if(v!==null)post('cost',{date,cost:v.replace(/\D/g,''),pin:pin()})}
+function addM(){if($('nn').value.trim()){post('members',{name:$('nn').value});$('nn').value=''}}
+function rmM(){const n=prompt('Tên cần xoá:');const m=S.members.find(x=>x.name===n);if(m)post('remove',{id:m.id,pin:pin()})}
+load();const es=new EventSource('/events');es.onmessage=load;
+</script></body></html>
